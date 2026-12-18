@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client.js';
 import { CameraScannerModal } from '../components/CameraScannerModal.jsx';
+import { CosmeticsProductIcon } from '../components/CosmeticsProductIcon.jsx';
 import { ThermalReceiptModal } from '../components/ThermalReceiptModal.jsx';
 import { useHidBarcodeScanner } from '../hooks/useHidBarcodeScanner.js';
 import { db } from '../offline/db.js';
@@ -21,7 +22,21 @@ import { usePosStore } from '../store/usePosStore.js';
 import { useSettingsStore } from '../store/useSettingsStore.js';
 import { formatPKR } from '../utils/currency.js';
 
-const CATEGORIES = ['All', 'Skincare', 'Makeup', 'Fragrances', 'Haircare', 'Accessories'];
+const DEFAULT_CATEGORIES = [
+  'All',
+  'Skincare',
+  'Makeup',
+  'Lips',
+  'Eyes',
+  'Face',
+  'Nails',
+  'Fragrances',
+  'Haircare',
+  'Bath & Body',
+  'Tools & Brushes',
+  'Accessories',
+  'Bridal & Sets',
+];
 
 /**
  * Matches products by 1+ alphabet, first/last word, multi-word tokens in any order,
@@ -40,7 +55,10 @@ function scoreProductMatch(product, rawQuery) {
   const barcode = (product.barcode || '').toLowerCase();
   const code = (product.productCode || '').toLowerCase();
   const category = (product.category || '').toLowerCase();
-  const combined = `${name} ${brand} ${variant} ${code} ${barcode} ${category}`;
+  const extraCats = Array.isArray(product.categories)
+    ? product.categories.join(' ').toLowerCase()
+    : '';
+  const combined = `${name} ${brand} ${variant} ${code} ${barcode} ${category} ${extraCats}`;
   const words = `${name} ${brand} ${variant}`.split(/\s+/).filter(Boolean);
   const initials = words.map((w) => w[0]).join('');
 
@@ -277,10 +295,21 @@ export function PosPage() {
     enabled: !extOpen && !completedSale && !billOpen,
   });
 
+  const availableCategories = useMemo(() => {
+    const dynamic = products.flatMap((p) => [
+      p.category,
+      ...(Array.isArray(p.categories) ? p.categories : []),
+    ]);
+    return [...new Set([...DEFAULT_CATEGORIES, ...dynamic].filter(Boolean))];
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const scored = [];
     for (const p of products) {
-      if (category !== 'All' && p.category !== category) continue;
+      if (category !== 'All') {
+        const pCats = [p.category, ...(Array.isArray(p.categories) ? p.categories : [])];
+        if (!pCats.includes(category)) continue;
+      }
       const score = scoreProductMatch(p, search);
       if (score >= 0) {
         scored.push({ product: p, score });
@@ -521,8 +550,8 @@ export function PosPage() {
           ref={searchBoxRef}
           className="sticky top-0 z-30 bg-white/95 backdrop-blur rounded-xl border border-slate-200 shadow-sm p-3.5 sm:p-4 space-y-3"
         >
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[220px]">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
@@ -535,7 +564,7 @@ export function PosPage() {
                   setActiveSuggestionIdx(0);
                 }}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Start typing anywhere to search by name, code, brand, shade, or barcode..."
+                placeholder="Start typing anywhere to search by name, shade/variant, code, brand, or barcode..."
                 className="w-full pl-9 pr-8 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
               />
               {search && (
@@ -586,26 +615,34 @@ export function PosPage() {
                               : 'hover:bg-slate-50 cursor-pointer'
                           }`}
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-sm font-semibold text-slate-900 truncate">
-                                {p.name}
-                              </span>
-                              {p.productCode && (
-                                <span className="px-1.5 py-0.5 rounded bg-pink-100 text-pink-800 text-[10px] font-mono font-bold">
-                                  {p.productCode}
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <CosmeticsProductIcon product={p} className="h-10 w-10 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-sm font-semibold text-slate-900 truncate">
+                                  {p.name}
                                 </span>
-                              )}
-                              {inCart > 0 && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                  In Bill: {inCart}
-                                </span>
-                              )}
+                                {p.variant && (
+                                  <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold">
+                                    {p.variant}
+                                  </span>
+                                )}
+                                {p.productCode && (
+                                  <span className="px-1.5 py-0.5 rounded bg-pink-100 text-pink-800 text-[10px] font-mono font-bold">
+                                    {p.productCode}
+                                  </span>
+                                )}
+                                {inCart > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                    In Bill: {inCart}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-500 truncate">
+                                {[p.brand, p.category].filter(Boolean).join(' · ')}
+                                {p.barcode ? ` · ${p.barcode}` : ''}
+                              </p>
                             </div>
-                            <p className="text-xs text-slate-500 truncate">
-                              {[p.brand, p.variant, p.category].filter(Boolean).join(' · ')}
-                              {p.barcode ? ` · ${p.barcode}` : ''}
-                            </p>
                           </div>
                           <div className="text-right shrink-0">
                             <div className="text-sm font-bold text-pink-700">
@@ -631,7 +668,7 @@ export function PosPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setCameraOpen(true)}
@@ -647,14 +684,14 @@ export function PosPage() {
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 text-xs font-bold cursor-pointer whitespace-nowrap"
               >
                 <PlusCircle className="h-4 w-4" />
-                External Item
+                External
               </button>
 
-              {/* Compact Current Bill Button (opens full bill drawer on click) */}
+              {/* Compact Current Bill Button (stays cleanly inside search bar card) */}
               <button
                 type="button"
                 onClick={() => setBillOpen(true)}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer whitespace-nowrap transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-xs font-bold shadow-sm cursor-pointer whitespace-nowrap transition-colors"
               >
                 <ShoppingBag className="h-4 w-4" />
                 <span>Current Bill</span>
@@ -662,7 +699,7 @@ export function PosPage() {
                   {totals.totalItems}
                 </span>
                 {totals.grandTotal > 0 && (
-                  <span className="hidden md:inline text-xs font-semibold text-pink-100">
+                  <span className="hidden xl:inline text-xs font-semibold text-pink-100">
                     · {formatPKR(totals.grandTotal, sym)}
                   </span>
                 )}
@@ -670,13 +707,13 @@ export function PosPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {CATEGORIES.map((cat) => (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {availableCategories.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   category === cat
                     ? 'bg-pink-600 text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -729,23 +766,33 @@ export function PosPage() {
                       : 'border-slate-200 hover:border-pink-400 hover:shadow-sm cursor-pointer'
                   }`}
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        {p.category}
-                      </span>
-                      {p.productCode && (
-                        <span className="px-1.5 py-0.5 rounded bg-pink-50 text-pink-700 border border-pink-200 text-[10px] font-mono font-bold">
-                          {p.productCode}
+                  <div className="flex items-start gap-2.5">
+                    <CosmeticsProductIcon product={p} className="h-12 w-12 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+                          {p.category}
                         </span>
-                      )}
+                        {p.productCode && (
+                          <span className="px-1.5 py-0.5 rounded bg-pink-50 text-pink-700 border border-pink-200 text-[10px] font-mono font-bold shrink-0">
+                            {p.productCode}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-semibold text-sm text-slate-900 line-clamp-2 mt-0.5 leading-snug">
+                        {p.name}
+                      </p>
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                        {p.variant && (
+                          <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-bold truncate max-w-full">
+                            {p.variant}
+                          </span>
+                        )}
+                        {p.brand && (
+                          <span className="text-[11px] text-slate-500 truncate">{p.brand}</span>
+                        )}
+                      </div>
                     </div>
-                    <p className="font-semibold text-sm text-slate-900 line-clamp-2 mt-0.5">
-                      {p.name}
-                    </p>
-                    <p className="text-xs text-slate-500 truncate">
-                      {[p.brand, p.variant].filter(Boolean).join(' · ') || p.barcode}
-                    </p>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
                     <span className="font-bold text-sm text-pink-700">
@@ -777,13 +824,13 @@ export function PosPage() {
         </div>
       </div>
 
-      {/* Floating Bottom Current Bill Action Button when items are in cart */}
+      {/* Floating Bottom-Center Current Bill Action Button (clear of bottom-right badges) */}
       {!billOpen && cart.length > 0 && (
-        <div className="fixed bottom-5 right-5 z-30 no-print">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 no-print">
           <button
             type="button"
             onClick={() => setBillOpen(true)}
-            className="inline-flex items-center gap-2.5 px-5 py-3 rounded-full bg-pink-600 hover:bg-pink-700 text-white font-bold text-sm shadow-xl ring-4 ring-pink-600/20 cursor-pointer transition-transform hover:scale-[1.02]"
+            className="inline-flex items-center gap-2.5 px-5 py-3 rounded-full bg-pink-600 hover:bg-pink-700 text-white font-bold text-sm shadow-xl ring-4 ring-pink-600/20 cursor-pointer transition-transform hover:scale-[1.02] whitespace-nowrap"
           >
             <ShoppingBag className="h-5 w-5" />
             <span>Open Current Bill ({totals.totalItems})</span>

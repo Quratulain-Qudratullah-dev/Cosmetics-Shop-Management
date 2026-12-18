@@ -14,16 +14,32 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client.js';
 import { BarcodeLabelModal } from '../components/BarcodeLabelModal.jsx';
+import { CosmeticsProductIcon } from '../components/CosmeticsProductIcon.jsx';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useSettingsStore } from '../store/useSettingsStore.js';
 import { formatPKR } from '../utils/currency.js';
 
-const CATEGORIES = ['Skincare', 'Makeup', 'Fragrances', 'Haircare', 'Accessories'];
+const DEFAULT_CATEGORIES = [
+  'Skincare',
+  'Makeup',
+  'Lips',
+  'Eyes',
+  'Face',
+  'Nails',
+  'Fragrances',
+  'Haircare',
+  'Bath & Body',
+  'Tools & Brushes',
+  'Accessories',
+  'Bridal & Sets',
+];
 
 const EMPTY_PRODUCT_FORM = {
   name: '',
   brand: '',
-  category: 'Skincare',
+  category: 'Makeup',
+  categories: [],
+  customCategory: '',
   variant: '',
   barcode: '',
   productCode: '',
@@ -35,6 +51,13 @@ const EMPTY_PRODUCT_FORM = {
   defaultSupplierId: '',
 };
 
+const makeEmptyVariantRow = () => ({
+  variant: '',
+  productCode: '',
+  stockQty: '5',
+  sellingPrice: '',
+});
+
 export function ProductsPage() {
   const { user } = useAuthStore();
   const { settings } = useSettingsStore();
@@ -42,6 +65,7 @@ export function ProductsPage() {
 
   const [activeTab, setActiveTab] = useState('catalog');
   const [products, setProducts] = useState([]);
+  const [availableCategories, setAvailableCategories] = useState(DEFAULT_CATEGORIES);
   const [alerts, setAlerts] = useState({ lowStock: [], slowMoving: [], expiringSoon: [] });
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +78,9 @@ export function ProductsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [multiVariantMode, setMultiVariantMode] = useState(false);
+  const [quickVariantsText, setQuickVariantsText] = useState('');
+  const [variantRows, setVariantRows] = useState([makeEmptyVariantRow(), makeEmptyVariantRow()]);
   const [form, setForm] = useState(EMPTY_PRODUCT_FORM);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -82,6 +109,9 @@ export function ProductsPage() {
 
       const [prodRes, alertRes, supRes] = await Promise.all(requests);
       setProducts(prodRes.data.products || []);
+      if (Array.isArray(prodRes.data.categories) && prodRes.data.categories.length > 0) {
+        setAvailableCategories([...new Set([...DEFAULT_CATEGORIES, ...prodRes.data.categories])]);
+      }
       setAlerts({
         lowStock: alertRes.data.lowStock || [],
         slowMoving: alertRes.data.slowMoving || [],
@@ -103,6 +133,9 @@ export function ProductsPage() {
 
   const openCreateModal = () => {
     setEditingProduct(null);
+    setMultiVariantMode(false);
+    setQuickVariantsText('');
+    setVariantRows([makeEmptyVariantRow(), makeEmptyVariantRow()]);
     setForm(EMPTY_PRODUCT_FORM);
     setFormError('');
     setModalOpen(true);
@@ -110,10 +143,15 @@ export function ProductsPage() {
 
   const openEditModal = (product) => {
     setEditingProduct(product);
+    setMultiVariantMode(false);
     setForm({
       name: product.name || '',
       brand: product.brand || '',
-      category: product.category || 'Skincare',
+      category: product.category || 'Makeup',
+      categories: Array.isArray(product.categories)
+        ? product.categories.filter((c) => c !== product.category)
+        : [],
+      customCategory: '',
       variant: product.variant || '',
       barcode: product.barcode || '',
       productCode: product.productCode || '',
@@ -126,6 +164,48 @@ export function ProductsPage() {
     });
     setFormError('');
     setModalOpen(true);
+  };
+
+  const toggleExtraCategory = (cat) => {
+    setForm((prev) => {
+      if (cat === prev.category) return prev;
+      const exists = prev.categories.includes(cat);
+      return {
+        ...prev,
+        categories: exists ? prev.categories.filter((c) => c !== cat) : [...prev.categories, cat],
+      };
+    });
+  };
+
+  const handleAddCustomCategory = () => {
+    const trimmed = form.customCategory.trim();
+    if (!trimmed) return;
+    if (!availableCategories.includes(trimmed)) {
+      setAvailableCategories((prev) => [...prev, trimmed]);
+    }
+    setForm((prev) => ({
+      ...prev,
+      categories: prev.categories.includes(trimmed) || prev.category === trimmed
+        ? prev.categories
+        : [...prev.categories, trimmed],
+      customCategory: '',
+    }));
+  };
+
+  const handleGenerateVariantRows = () => {
+    const parsed = quickVariantsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parsed.length === 0) return;
+    setVariantRows(
+      parsed.map((label, idx) => ({
+        variant: label,
+        productCode: form.productCode.trim() ? `${form.productCode.trim()}-${idx + 1}` : '',
+        stockQty: form.stockQty || '5',
+        sellingPrice: '',
+      }))
+    );
   };
 
   const handleGenerateBarcode = async () => {
@@ -158,26 +238,71 @@ export function ProductsPage() {
 
     setSaving(true);
     try {
-      const payload = {
-        name: form.name,
-        brand: form.brand,
-        category: form.category,
-        variant: form.variant,
-        barcode: form.barcode,
-        productCode: form.productCode.trim(),
-        autoGenerateBarcode: !form.barcode.trim(),
-        purchaseRate: numPurchase,
-        sellingPrice: numSelling,
-        stockQty: numStock,
-        minStockAlert: Number(form.minStockAlert || 5),
-        expiryDate: form.expiryDate || null,
-        defaultSupplierId: form.defaultSupplierId || null,
-      };
+      const mergedCategories = [...new Set([form.category, ...(form.categories || [])].filter(Boolean))];
 
-      if (editingProduct) {
-        await api.put(`/products/${editingProduct._id}`, payload);
+      if (!editingProduct && multiVariantMode) {
+        const cleanedVariants = variantRows
+          .map((row) => ({
+            variant: row.variant.trim(),
+            productCode: row.productCode.trim(),
+            stockQty: Number(row.stockQty || 0),
+            sellingPrice: row.sellingPrice !== '' ? Number(row.sellingPrice) : numSelling,
+          }))
+          .filter((row) => row.variant);
+
+        if (cleanedVariants.length === 0) {
+          setFormError('Add at least one variant / shade name.');
+          setSaving(false);
+          return;
+        }
+        for (const v of cleanedVariants) {
+          if (v.sellingPrice < numPurchase) {
+            setFormError(`Selling price for "${v.variant}" cannot be less than purchase rate.`);
+            setSaving(false);
+            return;
+          }
+          if (v.stockQty < 0) {
+            setFormError(`Stock quantity for "${v.variant}" cannot be negative.`);
+            setSaving(false);
+            return;
+          }
+        }
+
+        await api.post('/products/bulk-variants', {
+          name: form.name,
+          brand: form.brand,
+          category: form.category,
+          categories: mergedCategories,
+          purchaseRate: numPurchase,
+          sellingPrice: numSelling,
+          minStockAlert: Number(form.minStockAlert || 5),
+          expiryDate: form.expiryDate || null,
+          defaultSupplierId: form.defaultSupplierId || null,
+          variants: cleanedVariants,
+        });
       } else {
-        await api.post('/products', payload);
+        const payload = {
+          name: form.name,
+          brand: form.brand,
+          category: form.category,
+          categories: mergedCategories,
+          variant: form.variant,
+          barcode: form.barcode,
+          productCode: form.productCode.trim(),
+          autoGenerateBarcode: !form.barcode.trim(),
+          purchaseRate: numPurchase,
+          sellingPrice: numSelling,
+          stockQty: numStock,
+          minStockAlert: Number(form.minStockAlert || 5),
+          expiryDate: form.expiryDate || null,
+          defaultSupplierId: form.defaultSupplierId || null,
+        };
+
+        if (editingProduct) {
+          await api.put(`/products/${editingProduct._id}`, payload);
+        } else {
+          await api.post('/products', payload);
+        }
       }
       setModalOpen(false);
       await loadData();
@@ -328,7 +453,7 @@ export function ProductsPage() {
               className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
             >
               <option value="all">All Categories</option>
-              {CATEGORIES.map((cat) => (
+              {availableCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -419,15 +544,34 @@ export function ProductsPage() {
                   return (
                     <tr key={p._id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">{p.name}</p>
-                        <p className="text-xs text-slate-500">
-                          {[p.brand, p.variant].filter(Boolean).join(' · ') || 'Standard'}
-                        </p>
+                        <div className="flex items-center gap-2.5">
+                          <CosmeticsProductIcon product={p} className="h-9 w-9 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900">{p.name}</p>
+                            <p className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
+                              <span>{p.brand || 'Standard'}</span>
+                              {p.variant && (
+                                <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-semibold">
+                                  {p.variant}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
-                          {p.category}
-                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {[...new Set([p.category, ...(Array.isArray(p.categories) ? p.categories : [])].filter(Boolean))].map(
+                            (cat) => (
+                              <span
+                                key={cat}
+                                className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700"
+                              >
+                                {cat}
+                              </span>
+                            )
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-slate-700">
                         <div>{p.barcode}</div>
@@ -565,74 +709,256 @@ export function ProductsPage() {
                 </div>
               </div>
 
+              {!editingProduct && (
+                <div className="flex items-center gap-2 p-1 rounded-xl bg-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setMultiVariantMode(false)}
+                    className={`flex-1 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
+                      !multiVariantMode
+                        ? 'bg-white text-pink-700 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Single Product
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMultiVariantMode(true)}
+                    className={`flex-1 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
+                      multiVariantMode
+                        ? 'bg-white text-pink-700 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Multiple Variants / Shades (6–7+ at once)
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Category *
+                    Primary Category *
                   </label>
                   <select
                     value={form.category}
                     onChange={(e) => setForm({ ...form, category: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
                   >
-                    {CATEGORIES.map((cat) => (
+                    {availableCategories.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Variant / Shade / Size (Optional)
-                  </label>
+                {!multiVariantMode ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Variant / Shade / Size (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.variant}
+                      onChange={(e) => setForm({ ...form, variant: e.target.value })}
+                      placeholder="e.g. Shade 120 / 50ml"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Base Product Code Prefix (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.productCode}
+                      onChange={(e) => setForm({ ...form, productCode: e.target.value })}
+                      placeholder="e.g. LIP (auto makes LIP-1, LIP-2...)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Extra / Multiple Categories */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Additional Categories (Optional — click to tag multiple categories)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {availableCategories.map((cat) => {
+                    const isPrimary = form.category === cat;
+                    const isSelected = isPrimary || form.categories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        disabled={isPrimary}
+                        onClick={() => toggleExtraCategory(cat)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+                          isPrimary
+                            ? 'bg-pink-600 text-white border-pink-600'
+                            : isSelected
+                            ? 'bg-pink-100 text-pink-800 border-pink-300'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-pink-300'
+                        }`}
+                      >
+                        {cat}
+                        {isPrimary ? ' ★' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex gap-2 pt-1">
                   <input
                     type="text"
-                    value={form.variant}
-                    onChange={(e) => setForm({ ...form, variant: e.target.value })}
-                    placeholder="e.g. Shade 120 / 50ml"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    value={form.customCategory}
+                    onChange={(e) => setForm({ ...form, customCategory: e.target.value })}
+                    placeholder="Add custom category (e.g. Korean Skincare, Matte Lipsticks)..."
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
                   />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomCategory}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    + Add Category
+                  </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Custom Product Code (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={form.productCode}
-                    onChange={(e) => setForm({ ...form, productCode: e.target.value })}
-                    placeholder="e.g. LIP-01, C105 (Optional)"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Barcode / SKU (Scan existing or Auto-Generate)
-                  </label>
-                  <div className="flex gap-2">
+              {!multiVariantMode ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Custom Product Code (Optional)
+                    </label>
                     <input
                       type="text"
-                      value={form.barcode}
-                      onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-                      placeholder="Auto-generate on save"
-                      className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                      value={form.productCode}
+                      onChange={(e) => setForm({ ...form, productCode: e.target.value })}
+                      placeholder="e.g. LIP-01, C105 (Optional)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
                     />
-                    <button
-                      type="button"
-                      disabled={generatingCode}
-                      onClick={handleGenerateBarcode}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${generatingCode ? 'animate-spin' : ''}`} />
-                      Auto
-                    </button>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Barcode / SKU (Scan existing or Auto-Generate)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={form.barcode}
+                        onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                        placeholder="Auto-generate on save"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                      />
+                      <button
+                        type="button"
+                        disabled={generatingCode}
+                        onClick={handleGenerateBarcode}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${generatingCode ? 'animate-spin' : ''}`} />
+                        Auto
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-pink-200 bg-pink-50/40 p-3.5 space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-pink-900 mb-1">
+                      Quick Add Shades / Variants (Comma Separated)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={quickVariantsText}
+                        onChange={(e) => setQuickVariantsText(e.target.value)}
+                        placeholder="e.g. Red 01, Nude 02, Pink 03, Coral 04, Plum 05, Rose 06, Berry 07"
+                        className="flex-1 px-3 py-2 rounded-lg border border-pink-200 text-xs bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleGenerateVariantRows}
+                        className="px-3 py-2 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        Fill Rows
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                    {variantRows.map((row, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                        <input
+                          type="text"
+                          required
+                          value={row.variant}
+                          onChange={(e) =>
+                            setVariantRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, variant: e.target.value } : r))
+                            )
+                          }
+                          placeholder={`Shade / Variant #${idx + 1} *`}
+                          className="col-span-5 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        />
+                        <input
+                          type="text"
+                          value={row.productCode}
+                          onChange={(e) =>
+                            setVariantRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, productCode: e.target.value } : r
+                              )
+                            )
+                          }
+                          placeholder="Code (opt)"
+                          className="col-span-3 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono bg-white"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          value={row.stockQty}
+                          onChange={(e) =>
+                            setVariantRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, stockQty: e.target.value } : r
+                              )
+                            )
+                          }
+                          placeholder="Qty"
+                          className="col-span-3 px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVariantRows((prev) =>
+                              prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev
+                            )
+                          }
+                          className="col-span-1 p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer flex justify-center"
+                          title="Remove row"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setVariantRows((prev) => [...prev, makeEmptyVariantRow()])}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-pink-700 hover:underline cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Another Variant / Shade
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>

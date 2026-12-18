@@ -15,6 +15,22 @@ const generateUniqueBarcode = async () => {
   throw new Error('Unable to generate a unique barcode. Please try again.');
 };
 
+const normalizeCategories = (primaryCategory, extraCategories = []) => {
+  const primary = String(primaryCategory || '').trim();
+  const list = Array.isArray(extraCategories)
+    ? extraCategories
+    : typeof extraCategories === 'string'
+    ? extraCategories.split(',')
+    : [];
+  const cleaned = [primary, ...list]
+    .map((c) => String(c || '').trim())
+    .filter(Boolean);
+  return {
+    category: primary || cleaned[0] || 'Makeup',
+    categories: [...new Set(cleaned)],
+  };
+};
+
 export const generateBarcode = async (req, res, next) => {
   try {
     const barcode = await generateUniqueBarcode();
@@ -33,8 +49,9 @@ export const listProducts = async (req, res, next) => {
       filter.isActive = true;
     }
 
-    if (category && PRODUCT_CATEGORIES.includes(category)) {
-      filter.category = category;
+    if (category && String(category).trim() && category !== 'all' && category !== 'All') {
+      const cat = String(category).trim();
+      filter.$and = [...(filter.$and || []), { $or: [{ category: cat }, { categories: cat }] }];
     }
 
     if (lowStock === 'true') {
@@ -49,23 +66,35 @@ export const listProducts = async (req, res, next) => {
         .map((t) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
       if (tokens.length === 1) {
         const regex = tokens[0];
-        filter.$or = [
-          { name: regex },
-          { brand: regex },
-          { variant: regex },
-          { barcode: regex },
-          { productCode: regex },
+        filter.$and = [
+          ...(filter.$and || []),
+          {
+            $or: [
+              { name: regex },
+              { brand: regex },
+              { variant: regex },
+              { barcode: regex },
+              { productCode: regex },
+              { category: regex },
+              { categories: regex },
+            ],
+          },
         ];
       } else if (tokens.length > 1) {
-        filter.$and = tokens.map((regex) => ({
-          $or: [
-            { name: regex },
-            { brand: regex },
-            { variant: regex },
-            { barcode: regex },
-            { productCode: regex },
-          ],
-        }));
+        filter.$and = [
+          ...(filter.$and || []),
+          ...tokens.map((regex) => ({
+            $or: [
+              { name: regex },
+              { brand: regex },
+              { variant: regex },
+              { barcode: regex },
+              { productCode: regex },
+              { category: regex },
+              { categories: regex },
+            ],
+          })),
+        ];
       }
     }
 
@@ -75,8 +104,15 @@ export const listProducts = async (req, res, next) => {
     }
 
     const products = await query.lean();
+    const dynamicCategories = [
+      ...new Set([
+        ...PRODUCT_CATEGORIES,
+        ...products.flatMap((p) => [p.category, ...(Array.isArray(p.categories) ? p.categories : [])]),
+      ].filter(Boolean)),
+    ];
+
     return res.json({
-      categories: PRODUCT_CATEGORIES,
+      categories: dynamicCategories,
       products: products.map((p) => serializeProductForRole(req.user.role, p)),
     });
   } catch (error) {
@@ -128,6 +164,7 @@ export const createProduct = async (req, res, next) => {
       name,
       brand = '',
       category,
+      categories = [],
       variant = '',
       barcode,
       productCode = '',
@@ -162,11 +199,7 @@ export const createProduct = async (req, res, next) => {
       return res.status(400).json({ message: 'Stock quantity cannot be negative.' });
     }
 
-    if (!PRODUCT_CATEGORIES.includes(category)) {
-      return res.status(400).json({
-        message: `Category must be one of: ${PRODUCT_CATEGORIES.join(', ')}`,
-      });
-    }
+    const normalizedCats = normalizeCategories(category, categories);
 
     const trimmedProductCode = String(productCode || '').trim();
     if (trimmedProductCode) {
@@ -199,7 +232,8 @@ export const createProduct = async (req, res, next) => {
     const product = await Product.create({
       name: String(name).trim(),
       brand: String(brand || '').trim(),
-      category,
+      category: normalizedCats.category,
+      categories: normalizedCats.categories,
       variant: String(variant || '').trim(),
       barcode: finalBarcode,
       productCode: trimmedProductCode,
@@ -224,6 +258,117 @@ export const createProduct = async (req, res, next) => {
   }
 };
 
+export const createBulkProductVariants = async (req, res, next) => {
+  try {
+    const {
+      name,
+      brand = '',
+      category,
+      categories = [],
+      purchaseRate,
+      sellingPrice,
+      minStockAlert = 5,
+      expiryDate = null,
+      defaultSupplierId = null,
+      variants = [],
+    } = req.body;
+
+    if (!name || !category || !Array.isArray(variants) || variants.length === 0) {
+      return res.status(400).json({
+        message: 'Name, category, and at least one variant are required.',
+      });
+    }
+
+    if (variants.length > 40) {
+      return res.status(400).json({ message: 'You can add up to 40 variants at once.' });
+    }
+
+    const normalizedCats = normalizeCategories(category, categories);
+    const parsedExpiry = expiryDate ? new Date(expiryDate) : null;
+    if (expiryDate && Number.isNaN(parsedExpiry.getTime())) {
+      return res.status(400).json({ message: 'Invalid expiry date.' });
+    }
+
+    const seenCodes = new Set();
+    const docsToCreate = [];
+
+    for (const raw of variants) {
+      const variantLabel = String(raw.variant || '').trim();
+      if (!variantLabel) {
+        return res.status(400).json({ message: 'Every variant row must have a variant/shade name.' });
+      }
+
+      const vPurchase = Number(raw.purchaseRate ?? purchaseRate);
+      const vSelling = Number(raw.sellingPrice ?? sellingPrice);
+      const vStock = Number(raw.stockQty ?? 0);
+
+      if (!Number.isFinite(vPurchase) || vPurchase < 0) {
+        return res.status(400).json({ message: `Invalid purchase rate for "${variantLabel}".` });
+      }
+      if (!Number.isFinite(vSelling) || vSelling < vPurchase) {
+        return res.status(400).json({
+          message: `Selling price for "${variantLabel}" cannot be less than purchase rate.`,
+        });
+      }
+      if (!Number.isFinite(vStock) || vStock < 0) {
+        return res.status(400).json({ message: `Stock quantity for "${variantLabel}" cannot be negative.` });
+      }
+
+      const trimmedCode = String(raw.productCode || '').trim();
+      if (trimmedCode) {
+        const lowerCode = trimmedCode.toLowerCase();
+        if (seenCodes.has(lowerCode)) {
+          return res.status(409).json({
+            message: `Duplicate product code "${trimmedCode}" in your variants list.`,
+          });
+        }
+        seenCodes.add(lowerCode);
+        const escaped = trimmedCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const exists = await Product.exists({ productCode: new RegExp(`^${escaped}$`, 'i') });
+        if (exists) {
+          return res.status(409).json({
+            message: `Product code "${trimmedCode}" is already assigned to another product.`,
+          });
+        }
+      }
+
+      let finalBarcode = String(raw.barcode || '').trim();
+      if (!finalBarcode) {
+        finalBarcode = await generateUniqueBarcode();
+      } else {
+        const exists = await Product.exists({ barcode: finalBarcode });
+        if (exists) {
+          return res.status(409).json({ message: `Barcode "${finalBarcode}" is already assigned.` });
+        }
+      }
+
+      docsToCreate.push({
+        name: String(name).trim(),
+        brand: String(brand || '').trim(),
+        category: normalizedCats.category,
+        categories: normalizedCats.categories,
+        variant: variantLabel,
+        barcode: finalBarcode,
+        productCode: trimmedCode,
+        purchaseRate: vPurchase,
+        sellingPrice: vSelling,
+        stockQty: vStock,
+        minStockAlert: Number(minStockAlert ?? 5),
+        expiryDate: parsedExpiry,
+        defaultSupplierId: defaultSupplierId || null,
+      });
+    }
+
+    const created = await Product.insertMany(docsToCreate);
+    return res.status(201).json({
+      message: `Created ${created.length} product variant(s) successfully.`,
+      products: created,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const updateProduct = async (req, res, next) => {
   try {
     const product = await Product.findById(req.params.id);
@@ -235,6 +380,7 @@ export const updateProduct = async (req, res, next) => {
       name,
       brand,
       category,
+      categories,
       variant,
       barcode,
       productCode,
@@ -251,13 +397,13 @@ export const updateProduct = async (req, res, next) => {
     if (brand !== undefined) product.brand = String(brand || '').trim();
     if (variant !== undefined) product.variant = String(variant || '').trim();
 
-    if (category !== undefined) {
-      if (!PRODUCT_CATEGORIES.includes(category)) {
-        return res.status(400).json({
-          message: `Category must be one of: ${PRODUCT_CATEGORIES.join(', ')}`,
-        });
-      }
-      product.category = category;
+    if (category !== undefined || categories !== undefined) {
+      const normalizedCats = normalizeCategories(
+        category !== undefined ? category : product.category,
+        categories !== undefined ? categories : product.categories
+      );
+      product.category = normalizedCats.category;
+      product.categories = normalizedCats.categories;
     }
 
     if (barcode !== undefined) {

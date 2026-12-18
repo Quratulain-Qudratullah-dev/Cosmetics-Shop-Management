@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  createBulkProductVariants,
   createProduct,
   deleteProduct,
   generateBarcode,
@@ -23,6 +24,7 @@ router.get('/:id', getProductById);
 
 // Admin-only routes (creating/editing products, costs, archiving, barcode generation)
 router.post('/generate-barcode', requireRole('admin'), generateBarcode);
+router.post('/bulk-variants', requireRole('admin'), createBulkProductVariants);
 router.post('/', requireRole('admin'), createProduct);
 router.put('/:id', requireRole('admin'), updateProduct);
 router.patch('/:id', requireRole('admin'), updateProduct);

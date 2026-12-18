@@ -3,9 +3,16 @@ import mongoose from 'mongoose';
 export const PRODUCT_CATEGORIES = [
   'Skincare',
   'Makeup',
+  'Lips',
+  'Eyes',
+  'Face',
+  'Nails',
   'Fragrances',
   'Haircare',
+  'Bath & Body',
+  'Tools & Brushes',
   'Accessories',
+  'Bridal & Sets',
 ];
 
 const productSchema = new mongoose.Schema(
@@ -25,7 +32,12 @@ const productSchema = new mongoose.Schema(
     category: {
       type: String,
       required: [true, 'Category is required'],
-      enum: PRODUCT_CATEGORIES,
+      trim: true,
+      maxlength: 64,
+    },
+    categories: {
+      type: [String],
+      default: [],
     },
     variant: {
       type: String,
@@ -89,9 +101,10 @@ const productSchema = new mongoose.Schema(
   }
 );
 
-productSchema.index({ name: 'text', brand: 'text', variant: 'text', barcode: 'text', productCode: 'text' });
+productSchema.index({ name: 'text', brand: 'text', variant: 'text', barcode: 'text', productCode: 'text', category: 'text' });
 productSchema.index({ productCode: 1 });
 productSchema.index({ category: 1 });
+productSchema.index({ categories: 1 });
 productSchema.index({ stockQty: 1, minStockAlert: 1 });
 productSchema.index({ expiryDate: 1 });
 productSchema.index({ lastSoldAt: 1 });
