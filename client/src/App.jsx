@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
+import { PwaInstallToast } from './components/PwaInstallToast.jsx';
 import { AccountsShiftsPage } from './pages/AccountsShiftsPage.jsx';
 import { ExpensesPage } from './pages/ExpensesPage.jsx';
 import { HomePage } from './pages/HomePage.jsx';
@@ -53,6 +54,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <PwaInstallToast />
       <Routes>
         <Route
           path="/login"

@@ -2,11 +2,14 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const parseOrigins = (value) =>
-  (value || 'http://localhost:5173')
+const parseOrigins = (value) => {
+  const configured = (value || 'http://localhost:5173')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
+  const netlifyOrigins = [process.env.URL, process.env.DEPLOY_PRIME_URL].filter(Boolean);
+  return [...new Set([...configured, ...netlifyOrigins])];
+};
 
 export const env = {
   port: Number(process.env.PORT) || 5000,
