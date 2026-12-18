@@ -40,6 +40,12 @@ const productSchema = new mongoose.Schema(
       trim: true,
       maxlength: 64,
     },
+    productCode: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 64,
+    },
     purchaseRate: {
       type: Number,
       required: [true, 'Purchase rate is required'],
@@ -83,7 +89,8 @@ const productSchema = new mongoose.Schema(
   }
 );
 
-productSchema.index({ name: 'text', brand: 'text', variant: 'text', barcode: 'text' });
+productSchema.index({ name: 'text', brand: 'text', variant: 'text', barcode: 'text', productCode: 'text' });
+productSchema.index({ productCode: 1 });
 productSchema.index({ category: 1 });
 productSchema.index({ stockQty: 1, minStockAlert: 1 });
 productSchema.index({ expiryDate: 1 });

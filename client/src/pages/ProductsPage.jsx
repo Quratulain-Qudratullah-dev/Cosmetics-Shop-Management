@@ -26,6 +26,7 @@ const EMPTY_PRODUCT_FORM = {
   category: 'Skincare',
   variant: '',
   barcode: '',
+  productCode: '',
   purchaseRate: '',
   sellingPrice: '',
   stockQty: '0',
@@ -115,6 +116,7 @@ export function ProductsPage() {
       category: product.category || 'Skincare',
       variant: product.variant || '',
       barcode: product.barcode || '',
+      productCode: product.productCode || '',
       purchaseRate: String(product.purchaseRate ?? ''),
       sellingPrice: String(product.sellingPrice ?? ''),
       stockQty: String(product.stockQty ?? 0),
@@ -141,6 +143,19 @@ export function ProductsPage() {
   const handleSave = async (e) => {
     e.preventDefault();
     setFormError('');
+
+    const numPurchase = Number(form.purchaseRate);
+    const numSelling = Number(form.sellingPrice);
+    const numStock = Number(form.stockQty || 0);
+    if (numSelling < numPurchase) {
+      setFormError('Selling price cannot be less than purchase rate.');
+      return;
+    }
+    if (numStock < 0) {
+      setFormError('Stock quantity cannot be negative.');
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -149,10 +164,11 @@ export function ProductsPage() {
         category: form.category,
         variant: form.variant,
         barcode: form.barcode,
+        productCode: form.productCode.trim(),
         autoGenerateBarcode: !form.barcode.trim(),
-        purchaseRate: Number(form.purchaseRate),
-        sellingPrice: Number(form.sellingPrice),
-        stockQty: Number(form.stockQty || 0),
+        purchaseRate: numPurchase,
+        sellingPrice: numSelling,
+        stockQty: numStock,
         minStockAlert: Number(form.minStockAlert || 5),
         expiryDate: form.expiryDate || null,
         defaultSupplierId: form.defaultSupplierId || null,
@@ -302,7 +318,7 @@ export function ProductsPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by product name, brand, shade/variant, or barcode..."
+                placeholder="Search by product name, brand, custom code, shade/variant, or barcode..."
                 className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
@@ -375,7 +391,7 @@ export function ProductsPage() {
               <tr>
                 <th className="px-4 py-3 font-semibold">Product</th>
                 <th className="px-4 py-3 font-semibold">Category</th>
-                <th className="px-4 py-3 font-semibold">Barcode</th>
+                <th className="px-4 py-3 font-semibold">Barcode / Code</th>
                 {isAdmin && <th className="px-4 py-3 font-semibold text-right">Purchase Rate</th>}
                 <th className="px-4 py-3 font-semibold text-right">Selling Price</th>
                 <th className="px-4 py-3 font-semibold text-center">Stock / Alert</th>
@@ -413,7 +429,14 @@ export function ProductsPage() {
                           {p.category}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-700">{p.barcode}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                        <div>{p.barcode}</div>
+                        {p.productCode && (
+                          <span className="mt-0.5 inline-block rounded bg-pink-50 px-1.5 py-0.5 text-[11px] font-semibold text-pink-700 border border-pink-200">
+                            Code: {p.productCode}
+                          </span>
+                        )}
+                      </td>
                       {isAdmin && (
                         <td className="px-4 py-3 text-right font-medium text-slate-700">
                           {formatPKR(p.purchaseRate, settings.currencySymbol)}
@@ -573,27 +596,41 @@ export function ProductsPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Barcode / SKU (Scan existing or Auto-Generate)
-                </label>
-                <div className="flex gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Custom Product Code (Optional)
+                  </label>
                   <input
                     type="text"
-                    value={form.barcode}
-                    onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-                    placeholder="Leave blank to auto-generate on save"
-                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                    value={form.productCode}
+                    onChange={(e) => setForm({ ...form, productCode: e.target.value })}
+                    placeholder="e.g. LIP-01, C105 (Optional)"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
                   />
-                  <button
-                    type="button"
-                    disabled={generatingCode}
-                    onClick={handleGenerateBarcode}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${generatingCode ? 'animate-spin' : ''}`} />
-                    Auto-Generate
-                  </button>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Barcode / SKU (Scan existing or Auto-Generate)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={form.barcode}
+                      onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                      placeholder="Auto-generate on save"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                    />
+                    <button
+                      type="button"
+                      disabled={generatingCode}
+                      onClick={handleGenerateBarcode}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${generatingCode ? 'animate-spin' : ''}`} />
+                      Auto
+                    </button>
+                  </div>
                 </div>
               </div>
 

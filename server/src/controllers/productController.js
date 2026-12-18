@@ -42,8 +42,31 @@ export const listProducts = async (req, res, next) => {
     }
 
     if (search && String(search).trim()) {
-      const regex = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      filter.$or = [{ name: regex }, { brand: regex }, { variant: regex }, { barcode: regex }];
+      const tokens = String(search)
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((t) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
+      if (tokens.length === 1) {
+        const regex = tokens[0];
+        filter.$or = [
+          { name: regex },
+          { brand: regex },
+          { variant: regex },
+          { barcode: regex },
+          { productCode: regex },
+        ];
+      } else if (tokens.length > 1) {
+        filter.$and = tokens.map((regex) => ({
+          $or: [
+            { name: regex },
+            { brand: regex },
+            { variant: regex },
+            { barcode: regex },
+            { productCode: regex },
+          ],
+        }));
+      }
     }
 
     let query = Product.find(filter).sort({ updatedAt: -1, name: 1 });
@@ -84,7 +107,11 @@ export const getProductByBarcode = async (req, res, next) => {
       return res.status(400).json({ message: 'Barcode is required.' });
     }
 
-    const product = await Product.findOne({ barcode: code, isActive: true }).lean();
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const product = await Product.findOne({
+      isActive: true,
+      $or: [{ barcode: code }, { productCode: new RegExp(`^${escaped}$`, 'i') }],
+    }).lean();
     if (!product) {
       return res.status(404).json({ message: `No active product found for barcode "${code}".` });
     }
@@ -103,6 +130,7 @@ export const createProduct = async (req, res, next) => {
       category,
       variant = '',
       barcode,
+      productCode = '',
       autoGenerateBarcode = false,
       purchaseRate,
       sellingPrice,
@@ -118,10 +146,39 @@ export const createProduct = async (req, res, next) => {
       });
     }
 
+    const numPurchaseRate = Number(purchaseRate);
+    const numSellingPrice = Number(sellingPrice);
+    const numStockQty = Number(stockQty || 0);
+
+    if (!Number.isFinite(numPurchaseRate) || numPurchaseRate < 0) {
+      return res.status(400).json({ message: 'Purchase rate cannot be negative.' });
+    }
+    if (!Number.isFinite(numSellingPrice) || numSellingPrice < numPurchaseRate) {
+      return res.status(400).json({
+        message: 'Selling price cannot be less than purchase rate.',
+      });
+    }
+    if (!Number.isFinite(numStockQty) || numStockQty < 0) {
+      return res.status(400).json({ message: 'Stock quantity cannot be negative.' });
+    }
+
     if (!PRODUCT_CATEGORIES.includes(category)) {
       return res.status(400).json({
         message: `Category must be one of: ${PRODUCT_CATEGORIES.join(', ')}`,
       });
+    }
+
+    const trimmedProductCode = String(productCode || '').trim();
+    if (trimmedProductCode) {
+      const escapedCode = trimmedProductCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const codeExists = await Product.exists({
+        productCode: new RegExp(`^${escapedCode}$`, 'i'),
+      });
+      if (codeExists) {
+        return res.status(409).json({
+          message: `Product code "${trimmedProductCode}" is already assigned to another product.`,
+        });
+      }
     }
 
     let finalBarcode = String(barcode || '').trim();
@@ -145,9 +202,10 @@ export const createProduct = async (req, res, next) => {
       category,
       variant: String(variant || '').trim(),
       barcode: finalBarcode,
-      purchaseRate: Number(purchaseRate),
-      sellingPrice: Number(sellingPrice),
-      stockQty: Number(stockQty || 0),
+      productCode: trimmedProductCode,
+      purchaseRate: numPurchaseRate,
+      sellingPrice: numSellingPrice,
+      stockQty: numStockQty,
       minStockAlert: Number(minStockAlert ?? 5),
       expiryDate: parsedExpiry,
       defaultSupplierId: defaultSupplierId || null,
@@ -179,6 +237,7 @@ export const updateProduct = async (req, res, next) => {
       category,
       variant,
       barcode,
+      productCode,
       purchaseRate,
       sellingPrice,
       stockQty,
@@ -215,11 +274,37 @@ export const updateProduct = async (req, res, next) => {
       }
     }
 
+    if (productCode !== undefined) {
+      const trimmedCode = String(productCode || '').trim();
+      if (trimmedCode) {
+        const escapedCode = trimmedCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const duplicateCode = await Product.exists({
+          productCode: new RegExp(`^${escapedCode}$`, 'i'),
+          _id: { $ne: product._id },
+        });
+        if (duplicateCode) {
+          return res.status(409).json({
+            message: `Product code "${trimmedCode}" is already assigned to another product.`,
+          });
+        }
+      }
+      product.productCode = trimmedCode;
+    }
+
     if (purchaseRate !== undefined) product.purchaseRate = Number(purchaseRate);
     if (sellingPrice !== undefined) product.sellingPrice = Number(sellingPrice);
     if (stockQty !== undefined) product.stockQty = Number(stockQty);
     if (minStockAlert !== undefined) product.minStockAlert = Number(minStockAlert);
     if (isActive !== undefined) product.isActive = Boolean(isActive);
+
+    if (product.stockQty < 0) {
+      return res.status(400).json({ message: 'Stock quantity cannot be negative.' });
+    }
+    if (product.sellingPrice < product.purchaseRate) {
+      return res.status(400).json({
+        message: 'Selling price cannot be less than purchase rate.',
+      });
+    }
 
     if (expiryDate !== undefined) {
       if (expiryDate === null || expiryDate === '') {

@@ -2,7 +2,11 @@ import { Account } from '../models/Account.js';
 import { Product } from '../models/Product.js';
 import { Sale } from '../models/Sale.js';
 import { recordAccountTransaction } from './accountLedgerService.js';
-import { computeSaleTotals, generateDocumentNo } from '../utils/posHelpers.js';
+import {
+  computeSaleTotals,
+  generateDocumentNo,
+  validateSalePricingAgainstCost,
+} from '../utils/posHelpers.js';
 
 const generateUniqueInvoiceNo = async (date = new Date()) => {
   for (let i = 0; i < 10; i += 1) {
@@ -73,6 +77,8 @@ export const createSaleService = async ({
 
   const saleDate = createdAt ? new Date(createdAt) : new Date();
   const preparedItems = [];
+  const requestedQtyByProduct = new Map();
+  const productCache = new Map();
 
   for (const raw of items) {
     const qty = Number(raw.qty);
@@ -114,12 +120,27 @@ export const createSaleService = async ({
         externalAccountId: raw.externalAccountId,
       });
     } else {
-      const product = await Product.findById(raw.productId);
-      if (!product || !product.isActive) {
-        const err = new Error(`Product not found or inactive: ${raw.productId}`);
-        err.statusCode = 404;
+      const idStr = String(raw.productId);
+      let product = productCache.get(idStr);
+      if (!product) {
+        product = await Product.findById(raw.productId);
+        if (!product || !product.isActive) {
+          const err = new Error(`Product not found or inactive: ${raw.productId}`);
+          err.statusCode = 404;
+          throw err;
+        }
+        productCache.set(idStr, product);
+      }
+
+      const nextRequested = (requestedQtyByProduct.get(idStr) || 0) + qty;
+      if (Number(product.stockQty || 0) < nextRequested) {
+        const err = new Error(
+          `Insufficient stock for "${product.name}". Available: ${Math.max(0, Number(product.stockQty || 0))}, requested: ${nextRequested}.`
+        );
+        err.statusCode = 400;
         throw err;
       }
+      requestedQtyByProduct.set(idStr, nextRequested);
 
       const unitPrice =
         raw.sellingPrice !== undefined ? Number(raw.sellingPrice) : Number(product.sellingPrice);
@@ -141,6 +162,14 @@ export const createSaleService = async ({
   }
 
   const totals = computeSaleTotals(preparedItems, discount);
+
+  // Enforce purchase-rate floor: no item or bill can be sold below purchase cost
+  const pricingCheck = validateSalePricingAgainstCost(totals.items, totals.discount);
+  if (!pricingCheck.valid) {
+    const err = new Error(pricingCheck.message);
+    err.statusCode = 400;
+    throw err;
+  }
 
   if (!Array.isArray(payments) || payments.length === 0) {
     const err = new Error('At least one payment entry is required.');
@@ -207,18 +236,49 @@ export const createSaleService = async ({
     saleDoc.offlineId = String(offlineId).trim();
   }
 
-  const sale = await Sale.create(saleDoc);
-
-  // Decrement stock & update lastSoldAt for regular inventory products
-  const stockUpdates = totals.items
-    .filter((it) => !it.isExternal && it.productId)
-    .map((it) =>
-      Product.findByIdAndUpdate(it.productId, {
-        $inc: { stockQty: -it.qty },
-        $set: { lastSoldAt: saleDate },
-      })
+  // Atomically decrement stock BEFORE creating Sale so stockQty can never go negative
+  const deductedStock = [];
+  try {
+    for (const [prodId, qtyToDeduct] of requestedQtyByProduct.entries()) {
+      const updatedProd = await Product.findOneAndUpdate(
+        { _id: prodId, isActive: true, stockQty: { $gte: qtyToDeduct } },
+        {
+          $inc: { stockQty: -qtyToDeduct },
+          $set: { lastSoldAt: saleDate },
+        },
+        { new: true }
+      );
+      if (!updatedProd) {
+        const cached = productCache.get(prodId);
+        const err = new Error(
+          `Insufficient stock for "${cached?.name || prodId}". Stock cannot go below 0.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+      deductedStock.push({ prodId, qty: qtyToDeduct });
+    }
+  } catch (stockErr) {
+    // Roll back any stock already deducted in this sale
+    await Promise.all(
+      deductedStock.map(({ prodId, qty }) =>
+        Product.findByIdAndUpdate(prodId, { $inc: { stockQty: qty } })
+      )
     );
-  await Promise.all(stockUpdates);
+    throw stockErr;
+  }
+
+  let sale;
+  try {
+    sale = await Sale.create(saleDoc);
+  } catch (saleCreateErr) {
+    await Promise.all(
+      deductedStock.map(({ prodId, qty }) =>
+        Product.findByIdAndUpdate(prodId, { $inc: { stockQty: qty } })
+      )
+    );
+    throw saleCreateErr;
+  }
 
   // Record IN transactions for each payment account
   for (const pay of netPayments) {

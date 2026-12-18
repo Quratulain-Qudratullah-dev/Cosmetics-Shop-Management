@@ -9,6 +9,7 @@ import {
   generateDocumentNo,
   serializeReturnForRole,
   serializeSaleForRole,
+  validateSalePricingAgainstCost,
 } from '../src/utils/posHelpers.js';
 
 test('computeSaleTotals computes item-level and bill-level discounts accurately', () => {
@@ -109,6 +110,37 @@ test('generateDocumentNo creates formatted invoice and return codes', () => {
   const fixedDate = new Date(2026, 11, 3);
   assert.match(generateDocumentNo('INV', fixedDate), /^INV-261203-[0-9A-F]{4}$/);
   assert.match(generateDocumentNo('RET', fixedDate), /^RET-261203-[0-9A-F]{4}$/);
+});
+
+test('validateSalePricingAgainstCost blocks selling below purchase price or over-discounting', () => {
+  // Valid sale within margin (purchase 700, sell 1000, qty 2 -> max discount 600)
+  const ok = validateSalePricingAgainstCost(
+    [{ name: 'Lipstick', qty: 2, purchaseRateSnapshot: 700, sellingPrice: 1000, itemDiscount: 200 }],
+    300
+  );
+  assert.equal(ok.valid, true);
+  assert.equal(ok.totalPurchaseCost, 1400);
+
+  // Selling below purchase price directly
+  const belowCost = validateSalePricingAgainstCost(
+    [{ name: 'Serum', qty: 1, purchaseRateSnapshot: 900, sellingPrice: 800, itemDiscount: 0 }],
+    0
+  );
+  assert.equal(belowCost.valid, false);
+
+  // Item discount pushes item below purchase amount
+  const itemOverDiscount = validateSalePricingAgainstCost(
+    [{ name: 'Lipstick', qty: 2, purchaseRateSnapshot: 700, sellingPrice: 1000, itemDiscount: 650 }],
+    0
+  );
+  assert.equal(itemOverDiscount.valid, false);
+
+  // Bill discount pushes grand total below total purchase amount
+  const billOverDiscount = validateSalePricingAgainstCost(
+    [{ name: 'Lipstick', qty: 2, purchaseRateSnapshot: 700, sellingPrice: 1000, itemDiscount: 200 }],
+    450
+  );
+  assert.equal(billOverDiscount.valid, false);
 });
 
 test('Phase 4 sales and returns endpoints enforce authentication', async () => {
