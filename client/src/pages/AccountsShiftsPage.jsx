@@ -26,6 +26,28 @@ const ACCOUNT_TYPE_ICON = {
   wallet: Smartphone,
 };
 
+const toDateKeyLocal = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(
+    2,
+    '0'
+  )}`;
+
+const formatDayLabel = (dateKey) => {
+  const now = new Date();
+  const todayKey = toDateKeyLocal(now);
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  const yestKey = toDateKeyLocal(yest);
+  if (dateKey === todayKey) return 'Today (Aaj)';
+  if (dateKey === yestKey) return 'Yesterday (Kal)';
+  const [y, m, day] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
 export function AccountsShiftsPage() {
   const { settings } = useSettingsStore();
   const sym = settings.currencySymbol;
@@ -39,6 +61,8 @@ export function AccountsShiftsPage() {
 
   // Overall Admin Ledger State
   const [ledgerTransactions, setLedgerTransactions] = useState([]);
+  const [dailySummary, setDailySummary] = useState([]);
+  const [selectedDayKey, setSelectedDayKey] = useState('');
   const [ledgerSummary, setLedgerSummary] = useState({
     totalIn: 0,
     totalOut: 0,
@@ -114,6 +138,7 @@ export function AccountsShiftsPage() {
 
       const { data } = await api.get('/accounts/ledger', { params });
       setLedgerTransactions(data.transactions || []);
+      setDailySummary(data.dailySummary || []);
       setLedgerSummary(
         data.summary || {
           totalIn: 0,
@@ -439,65 +464,135 @@ export function AccountsShiftsPage() {
       {tab === 'ledger' ? (
         <div className="space-y-5">
           {/* Inventory Purchase & Sale Value + Cashflow Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
-                <span>Accounts Balance</span>
-                <Wallet className="h-4 w-4 text-slate-500" />
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-3 sm:p-4">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase text-slate-500">
+                <span>Accounts Bal</span>
+                <Wallet className="h-4 w-4 text-slate-500 shrink-0" />
               </div>
-              <p className="text-xl font-bold text-slate-900 mt-1">
+              <p className="text-base sm:text-xl font-bold text-slate-900 mt-1 truncate">
                 {formatPKR(ledgerSummary.totalAccountBalance, sym)}
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5">All active accounts</p>
             </div>
 
-            <div className="bg-white rounded-xl border border-emerald-200 p-4">
-              <div className="flex items-center justify-between text-xs font-semibold uppercase text-emerald-700">
+            <div className="bg-white rounded-xl border border-emerald-200 p-3 sm:p-4">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase text-emerald-700">
                 <span>Total IN (+)</span>
-                <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
+                <ArrowDownLeft className="h-4 w-4 text-emerald-600 shrink-0" />
               </div>
-              <p className="text-xl font-bold text-emerald-700 mt-1">
+              <p className="text-base sm:text-xl font-bold text-emerald-700 mt-1 truncate">
                 +{formatPKR(ledgerSummary.totalIn, sym)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">Filtered ledger credits</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Ledger credits</p>
             </div>
 
-            <div className="bg-white rounded-xl border border-rose-200 p-4">
-              <div className="flex items-center justify-between text-xs font-semibold uppercase text-rose-700">
+            <div className="bg-white rounded-xl border border-rose-200 p-3 sm:p-4">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase text-rose-700">
                 <span>Total OUT (-)</span>
-                <ArrowUpRight className="h-4 w-4 text-rose-600" />
+                <ArrowUpRight className="h-4 w-4 text-rose-600 shrink-0" />
               </div>
-              <p className="text-xl font-bold text-rose-600 mt-1">
+              <p className="text-base sm:text-xl font-bold text-rose-600 mt-1 truncate">
                 -{formatPKR(ledgerSummary.totalOut, sym)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">Filtered ledger debits</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Ledger debits</p>
             </div>
 
-            <div className="bg-amber-50/60 rounded-xl border border-amber-200 p-4">
-              <div className="flex items-center justify-between text-xs font-semibold uppercase text-amber-800">
-                <span>Stock Purchase Value</span>
-                <Package className="h-4 w-4 text-amber-700" />
+            <div className="bg-amber-50/60 rounded-xl border border-amber-200 p-3 sm:p-4">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase text-amber-800">
+                <span>Purchase Value</span>
+                <Package className="h-4 w-4 text-amber-700 shrink-0" />
               </div>
-              <p className="text-xl font-bold text-amber-900 mt-1">
+              <p className="text-base sm:text-xl font-bold text-amber-900 mt-1 truncate">
                 {formatPKR(inventoryValuation.totalPurchaseValue, sym)}
               </p>
               <p className="text-[11px] text-amber-700 mt-0.5">
-                {inventoryValuation.totalProducts} SKUs · {inventoryValuation.totalStockUnits} units
+                {inventoryValuation.totalProducts} SKUs · {inventoryValuation.totalStockUnits} pcs
               </p>
             </div>
 
-            <div className="bg-pink-50/70 rounded-xl border border-pink-200 p-4">
-              <div className="flex items-center justify-between text-xs font-semibold uppercase text-pink-800">
-                <span>Stock Sale Value</span>
-                <TrendingUp className="h-4 w-4 text-pink-700" />
+            <div className="col-span-2 lg:col-span-1 bg-pink-50/70 rounded-xl border border-pink-200 p-3 sm:p-4">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase text-pink-800">
+                <span>Sale Value</span>
+                <TrendingUp className="h-4 w-4 text-pink-700 shrink-0" />
               </div>
-              <p className="text-xl font-bold text-pink-800 mt-1">
+              <p className="text-base sm:text-xl font-bold text-pink-800 mt-1 truncate">
                 {formatPKR(inventoryValuation.totalSaleValue, sym)}
               </p>
               <p className="text-[11px] text-pink-700 mt-0.5">
                 Est. Profit: {formatPKR(inventoryValuation.expectedProfitValue, sym)}
               </p>
             </div>
+          </div>
+
+          {/* Day-Wise Summary (Today / Yesterday / Daily Breakdown) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Day-Wise Summary (Aaj / Kal / Daily Sales &amp; Cashflow)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Tap any day to filter detailed transactions for that date.
+                </p>
+              </div>
+              {selectedDayKey && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayKey('')}
+                  className="px-3 py-1.5 rounded-lg bg-pink-50 border border-pink-200 text-pink-700 text-xs font-semibold cursor-pointer"
+                >
+                  Showing {formatDayLabel(selectedDayKey)} · Show All Days
+                </button>
+              )}
+            </div>
+
+            {dailySummary.length === 0 ? (
+              <p className="text-xs text-slate-400 py-2">
+                No day-wise transactions recorded yet.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-h-64 overflow-y-auto pr-0.5">
+                {dailySummary.map((day) => {
+                  const isSelected = selectedDayKey === day.date;
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      onClick={() => setSelectedDayKey((prev) => (prev === day.date ? '' : day.date))}
+                      className={`text-left rounded-xl border p-3 transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-pink-50 border-pink-400 ring-2 ring-pink-200'
+                          : 'bg-slate-50/70 border-slate-200 hover:border-pink-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-slate-900">
+                          {formatDayLabel(day.date)}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                          {day.txCount} tx
+                        </span>
+                      </div>
+                      <div className="mt-2 flex items-baseline justify-between">
+                        <span className="text-[11px] font-semibold text-pink-700">Day Sales</span>
+                        <span className="text-sm font-extrabold text-pink-700">
+                          {formatPKR(day.salesTotal, sym)}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 pt-1.5 border-t border-slate-200/80 grid grid-cols-2 gap-1 text-[11px]">
+                        <span className="text-emerald-700 font-semibold">
+                          +{formatPKR(day.totalIn, sym)}
+                        </span>
+                        <span className="text-rose-600 font-semibold text-right">
+                          -{formatPKR(day.totalOut, sym)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Ledger Filters */}
@@ -580,74 +675,137 @@ export function AccountsShiftsPage() {
             </div>
           </div>
 
-          {/* Overall Ledger Table */}
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Date &amp; Time</th>
-                    <th className="px-4 py-3 font-semibold">Account</th>
-                    <th className="px-4 py-3 font-semibold">Category</th>
-                    <th className="px-4 py-3 font-semibold">Description / Note</th>
-                    <th className="px-4 py-3 font-semibold">By</th>
-                    <th className="px-4 py-3 font-semibold text-right">IN (+)</th>
-                    <th className="px-4 py-3 font-semibold text-right">OUT (-)</th>
-                    <th className="px-4 py-3 font-semibold text-right">Running Bal</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
+          {/* Overall Ledger: Mobile Card List + Desktop Table */}
+          {(() => {
+            const visibleLedgerTx = selectedDayKey
+              ? ledgerTransactions.filter((tx) => tx.dateKey === selectedDayKey)
+              : ledgerTransactions;
+
+            return (
+              <>
+                {/* Mobile Card View */}
+                <div className="md:hidden space-y-2.5">
                   {ledgerLoading ? (
-                    <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                        Loading overall ledger...
-                      </td>
-                    </tr>
-                  ) : ledgerTransactions.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                        No ledger transactions found. Record a sale or click <strong>Add (+) / Deduct (-) Amount</strong> above.
-                      </td>
-                    </tr>
+                    <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+                      Loading overall ledger...
+                    </div>
+                  ) : visibleLedgerTx.length === 0 ? (
+                    <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+                      No ledger transactions found.
+                    </div>
                   ) : (
-                    ledgerTransactions.map((tx) => (
-                      <tr key={tx._id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
-                          {new Date(tx.date).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3 text-xs font-semibold text-slate-800 whitespace-nowrap">
-                          {tx.accountId?.name || 'Account'}
-                          <span className="ml-1 text-[10px] uppercase text-slate-400">
-                            ({tx.accountId?.type || ''})
+                    visibleLedgerTx.map((tx) => (
+                      <div
+                        key={tx._id}
+                        className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2 shadow-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-900 break-words">
+                              {tx.note || '—'}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {new Date(tx.date).toLocaleString()}
+                            </p>
+                          </div>
+                          <span
+                            className={`text-sm font-extrabold whitespace-nowrap shrink-0 ${
+                              tx.type === 'IN' ? 'text-emerald-700' : 'text-rose-600'
+                            }`}
+                          >
+                            {tx.type === 'IN' ? '+' : '-'}
+                            {formatPKR(tx.amount, sym)}
                           </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 capitalize whitespace-nowrap">
-                            {String(tx.category || '').replace(/_/g, ' ')}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                              {tx.accountId?.name || 'Account'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-pink-50 text-pink-700 capitalize font-medium">
+                              {String(tx.category || '').replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <span className="font-bold text-slate-800 whitespace-nowrap">
+                            Bal: {formatPKR(tx.runningBalance, sym)}
                           </span>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-800 max-w-xs">
-                          {tx.note || '—'}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
-                          {tx.createdBy?.name || '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
-                          {tx.type === 'IN' ? `+${formatPKR(tx.amount, sym)}` : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold text-rose-600 whitespace-nowrap">
-                          {tx.type === 'OUT' ? `-${formatPKR(tx.amount, sym)}` : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-bold text-slate-900 whitespace-nowrap">
-                          {formatPKR(tx.runningBalance, sym)}
-                        </td>
-                      </tr>
+                        </div>
+                      </div>
                     ))
                   )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                </div>
+
+                {/* Desktop Table View */}
+                <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Date &amp; Time</th>
+                          <th className="px-4 py-3 font-semibold">Account</th>
+                          <th className="px-4 py-3 font-semibold">Category</th>
+                          <th className="px-4 py-3 font-semibold">Description / Note</th>
+                          <th className="px-4 py-3 font-semibold">By</th>
+                          <th className="px-4 py-3 font-semibold text-right">IN (+)</th>
+                          <th className="px-4 py-3 font-semibold text-right">OUT (-)</th>
+                          <th className="px-4 py-3 font-semibold text-right">Running Bal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {ledgerLoading ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                              Loading overall ledger...
+                            </td>
+                          </tr>
+                        ) : visibleLedgerTx.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                              No ledger transactions found. Record a sale or click <strong>Add (+) / Deduct (-) Amount</strong> above.
+                            </td>
+                          </tr>
+                        ) : (
+                          visibleLedgerTx.map((tx) => (
+                            <tr key={tx._id} className="hover:bg-slate-50">
+                              <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
+                                {new Date(tx.date).toLocaleString()}
+                              </td>
+                              <td className="px-4 py-3 text-xs font-semibold text-slate-800 whitespace-nowrap">
+                                {tx.accountId?.name || 'Account'}
+                                <span className="ml-1 text-[10px] uppercase text-slate-400">
+                                  ({tx.accountId?.type || ''})
+                                </span>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 capitalize whitespace-nowrap">
+                                  {String(tx.category || '').replace(/_/g, ' ')}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-xs text-slate-800 max-w-xs">
+                                {tx.note || '—'}
+                              </td>
+                              <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
+                                {tx.createdBy?.name || '—'}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
+                                {tx.type === 'IN' ? `+${formatPKR(tx.amount, sym)}` : '—'}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-rose-600 whitespace-nowrap">
+                                {tx.type === 'OUT' ? `-${formatPKR(tx.amount, sym)}` : '—'}
+                              </td>
+                              <td className="px-4 py-3 text-right font-bold text-slate-900 whitespace-nowrap">
+                                {formatPKR(tx.runningBalance, sym)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
       ) : tab === 'accounts' ? (
         <div className="space-y-5">

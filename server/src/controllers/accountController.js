@@ -316,6 +316,8 @@ export const getOverallLedger = async (req, res, next) => {
     let runningBalance = 0;
     let totalIn = 0;
     let totalOut = 0;
+    const dailyMap = new Map();
+
     const withRunning = transactionsAsc.map((tx) => {
       const amt = Number(tx.amount || 0);
       if (tx.type === 'IN') {
@@ -325,11 +327,45 @@ export const getOverallLedger = async (req, res, next) => {
         totalOut += amt;
         runningBalance -= amt;
       }
+
+      const d = new Date(tx.date || tx.createdAt);
+      const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+      const dayEntry = dailyMap.get(dateKey) || {
+        date: dateKey,
+        salesTotal: 0,
+        totalIn: 0,
+        totalOut: 0,
+        net: 0,
+        txCount: 0,
+      };
+      if (tx.type === 'IN') {
+        dayEntry.totalIn += amt;
+        if (tx.category === 'sale') dayEntry.salesTotal += amt;
+      } else {
+        dayEntry.totalOut += amt;
+      }
+      dayEntry.net = dayEntry.totalIn - dayEntry.totalOut;
+      dayEntry.txCount += 1;
+      dailyMap.set(dateKey, dayEntry);
+
       return {
         ...tx,
+        dateKey,
         runningBalance: Number(runningBalance.toFixed(2)),
       };
     });
+
+    const dailySummary = Array.from(dailyMap.values())
+      .map((day) => ({
+        ...day,
+        salesTotal: Number(day.salesTotal.toFixed(2)),
+        totalIn: Number(day.totalIn.toFixed(2)),
+        totalOut: Number(day.totalOut.toFixed(2)),
+        net: Number(day.net.toFixed(2)),
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date));
 
     // Return newest-first for ledger table display
     withRunning.reverse();
@@ -350,6 +386,7 @@ export const getOverallLedger = async (req, res, next) => {
 
     return res.json({
       transactions: withRunning,
+      dailySummary,
       summary: {
         totalIn: Number(totalIn.toFixed(2)),
         totalOut: Number(totalOut.toFixed(2)),

@@ -94,7 +94,7 @@ export function PwaInstallToast() {
     <div
       role="dialog"
       aria-label="Install Cosmetics POS App"
-      className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-sm rounded-2xl border border-pink-200 bg-white p-4 shadow-2xl ring-1 ring-black/5 sm:left-5 sm:right-auto sm:mx-0"
+      className="fixed bottom-20 lg:bottom-4 left-4 right-4 z-50 mx-auto max-w-sm rounded-2xl border border-pink-200 bg-white p-4 shadow-2xl ring-1 ring-black/5 sm:left-5 sm:right-auto sm:mx-0"
     >
       <div className="flex items-start gap-3">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pink-700 text-white shadow-sm">

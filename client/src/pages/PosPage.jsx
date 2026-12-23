@@ -824,9 +824,9 @@ export function PosPage() {
         </div>
       </div>
 
-      {/* Floating Bottom-Center Current Bill Action Button (clear of bottom-right badges) */}
+      {/* Floating Bottom-Center Current Bill Action Button (clear of mobile bottom nav & corner badges) */}
       {!billOpen && cart.length > 0 && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 no-print">
+        <div className="fixed bottom-[4.75rem] lg:bottom-5 left-1/2 -translate-x-1/2 z-30 no-print">
           <button
             type="button"
             onClick={() => setBillOpen(true)}
@@ -926,9 +926,9 @@ export function PosPage() {
                             <button
                               type="button"
                               onClick={() => updateQty(it.cartKey, it.qty - 1)}
-                              className="p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                              className="p-2 text-slate-600 hover:bg-slate-100 cursor-pointer"
                             >
-                              <Minus className="h-3 w-3" />
+                              <Minus className="h-3.5 w-3.5" />
                             </button>
                             <input
                               type="number"
@@ -948,9 +948,9 @@ export function PosPage() {
                                 const res = updateQty(it.cartKey, it.qty + 1);
                                 if (!res?.ok && res?.message) flashError(res.message);
                               }}
-                              className="p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                              className="p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
                             >
-                              <Plus className="h-3 w-3" />
+                              <Plus className="h-3.5 w-3.5" />
                             </button>
                           </div>
 

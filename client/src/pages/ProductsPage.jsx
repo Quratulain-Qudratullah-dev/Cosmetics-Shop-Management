@@ -375,37 +375,37 @@ export function ProductsPage() {
 
       {/* Inventory Purchase & Sale Valuation Strip (Admin Only) */}
       {isAdmin && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-4">
-            <p className="text-xs font-semibold uppercase text-amber-800">
-              Total Stock Purchase Value
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-3 sm:p-4">
+            <p className="text-[11px] sm:text-xs font-semibold uppercase text-amber-800">
+              Purchase Value
             </p>
-            <p className="text-2xl font-bold text-amber-900 mt-1">
+            <p className="text-lg sm:text-2xl font-bold text-amber-900 mt-1 truncate">
               {formatPKR(inventoryTotals.purchaseValue, settings.currencySymbol)}
             </p>
-            <p className="text-xs text-amber-700 mt-0.5">
-              {products.length} products · {inventoryTotals.units} total units in stock
+            <p className="text-[11px] text-amber-700 mt-0.5">
+              {products.length} SKUs · {inventoryTotals.units} pcs
             </p>
           </div>
-          <div className="bg-pink-50/70 rounded-xl border border-pink-200 p-4">
-            <p className="text-xs font-semibold uppercase text-pink-800">
-              Total Stock Sale Value
+          <div className="bg-pink-50/70 rounded-xl border border-pink-200 p-3 sm:p-4">
+            <p className="text-[11px] sm:text-xs font-semibold uppercase text-pink-800">
+              Sale Value
             </p>
-            <p className="text-2xl font-bold text-pink-800 mt-1">
+            <p className="text-lg sm:text-2xl font-bold text-pink-800 mt-1 truncate">
               {formatPKR(inventoryTotals.saleValue, settings.currencySymbol)}
             </p>
-            <p className="text-xs text-pink-700 mt-0.5">
-              Retail value of all current inventory
+            <p className="text-[11px] text-pink-700 mt-0.5">
+              Retail stock value
             </p>
           </div>
-          <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-4">
-            <p className="text-xs font-semibold uppercase text-emerald-800">
-              Expected Stock Profit
+          <div className="col-span-2 sm:col-span-1 bg-emerald-50/70 rounded-xl border border-emerald-200 p-3 sm:p-4">
+            <p className="text-[11px] sm:text-xs font-semibold uppercase text-emerald-800">
+              Expected Profit
             </p>
-            <p className="text-2xl font-bold text-emerald-800 mt-1">
+            <p className="text-lg sm:text-2xl font-bold text-emerald-800 mt-1 truncate">
               {formatPKR(expectedInventoryProfit, settings.currencySymbol)}
             </p>
-            <p className="text-xs text-emerald-700 mt-0.5">
+            <p className="text-[11px] text-emerald-700 mt-0.5">
               Sale Value − Purchase Value
             </p>
           </div>
@@ -413,7 +413,7 @@ export function ProductsPage() {
       )}
 
       {/* Alert Summary Strip */}
-      <div className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3`}>
+      <div className={`grid grid-cols-2 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-2.5 sm:gap-3`}>
         <button
           type="button"
           onClick={() => setActiveTab('catalog')}
@@ -562,8 +562,108 @@ export function ProductsPage() {
         </div>
       )}
 
-      {/* Products Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      {/* Mobile Product Card List (Zero Horizontal Scroll) */}
+      <div className="md:hidden space-y-2.5">
+        {loading ? (
+          <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+            Loading products...
+          </div>
+        ) : displayedList.length === 0 ? (
+          <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+            No matching products found.
+          </div>
+        ) : (
+          displayedList.map((p) => {
+            const isLow = Number(p.stockQty) <= Number(p.minStockAlert);
+            return (
+              <div
+                key={p._id}
+                className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 shadow-xs"
+              >
+                <div className="flex items-start gap-2.5">
+                  <CosmeticsProductIcon product={p} className="h-11 w-11 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-semibold text-sm text-slate-900 leading-snug">{p.name}</p>
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          isLow
+                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        Qty: {p.stockQty}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                      {p.variant && (
+                        <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-semibold">
+                          {p.variant}
+                        </span>
+                      )}
+                      {p.productCode && (
+                        <span className="px-1.5 py-0.5 rounded bg-pink-50 text-pink-700 border border-pink-200 text-[10px] font-mono font-bold">
+                          {p.productCode}
+                        </span>
+                      )}
+                      {p.brand && <span className="text-[11px] text-slate-500">{p.brand}</span>}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
+                  {isAdmin && (
+                    <div>
+                      <span className="text-slate-400 text-[11px]">Purchase: </span>
+                      <strong className="text-slate-700">
+                        {formatPKR(p.purchaseRate, settings.currencySymbol)}
+                      </strong>
+                    </div>
+                  )}
+                  <div className={isAdmin ? 'text-right' : ''}>
+                    <span className="text-slate-400 text-[11px]">Sale: </span>
+                    <strong className="text-pink-700">
+                      {formatPKR(p.sellingPrice, settings.currencySymbol)}
+                    </strong>
+                  </div>
+                </div>
+
+                {isAdmin && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setLabelProduct(p)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Label
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(p)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleArchive(p)}
+                      aria-label="Archive Product"
+                      className="px-3 py-2 rounded-lg border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Archive className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Products Table */}
+      <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
