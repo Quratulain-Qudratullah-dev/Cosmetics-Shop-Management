@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Account } from '../models/Account.js';
 import { AccountTransaction } from '../models/AccountTransaction.js';
+import { Product } from '../models/Product.js';
 import { recordAccountTransaction } from '../services/accountLedgerService.js';
 
 export const listAccounts = async (req, res, next) => {
@@ -238,6 +239,172 @@ export const getAccountTransactions = async (req, res, next) => {
         totalIn: Number(totalIn.toFixed(2)),
         totalOut: Number(totalOut.toFixed(2)),
       },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getOverallLedger = async (req, res, next) => {
+  try {
+    const { accountId, type, category, startDate, endDate, search } = req.query;
+    const filter = {};
+
+    if (accountId && accountId !== 'all') {
+      if (!mongoose.Types.ObjectId.isValid(accountId)) {
+        return res.status(400).json({ message: 'Invalid account ID.' });
+      }
+      filter.accountId = new mongoose.Types.ObjectId(accountId);
+    }
+
+    if (type && ['IN', 'OUT'].includes(type)) {
+      filter.type = type;
+    }
+
+    if (category && category !== 'all') {
+      filter.category = category;
+    }
+
+    if (startDate || endDate) {
+      filter.date = {};
+      if (startDate) {
+        const start = new Date(startDate);
+        start.setHours(0, 0, 0, 0);
+        filter.date.$gte = start;
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        filter.date.$lte = end;
+      }
+    }
+
+    if (search && String(search).trim()) {
+      const regex = new RegExp(
+        String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+        'i'
+      );
+      filter.note = regex;
+    }
+
+    const [transactionsAsc, activeAccounts, inventoryAgg] = await Promise.all([
+      AccountTransaction.find(filter)
+        .populate('accountId', 'name type')
+        .populate('createdBy', 'name role')
+        .sort({ date: 1, createdAt: 1 })
+        .limit(500)
+        .lean(),
+      Account.find({ isActive: true }).select('_id name type currentBalance').lean(),
+      Product.aggregate([
+        { $match: { isActive: true } },
+        {
+          $group: {
+            _id: null,
+            totalProducts: { $sum: 1 },
+            totalStockUnits: { $sum: { $max: [0, '$stockQty'] } },
+            totalPurchaseValue: {
+              $sum: { $multiply: [{ $max: [0, '$stockQty'] }, '$purchaseRate'] },
+            },
+            totalSaleValue: {
+              $sum: { $multiply: [{ $max: [0, '$stockQty'] }, '$sellingPrice'] },
+            },
+          },
+        },
+      ]),
+    ]);
+
+    let runningBalance = 0;
+    let totalIn = 0;
+    let totalOut = 0;
+    const withRunning = transactionsAsc.map((tx) => {
+      const amt = Number(tx.amount || 0);
+      if (tx.type === 'IN') {
+        totalIn += amt;
+        runningBalance += amt;
+      } else {
+        totalOut += amt;
+        runningBalance -= amt;
+      }
+      return {
+        ...tx,
+        runningBalance: Number(runningBalance.toFixed(2)),
+      };
+    });
+
+    // Return newest-first for ledger table display
+    withRunning.reverse();
+
+    const totalAccountBalance = activeAccounts.reduce(
+      (sum, acc) => sum + Number(acc.currentBalance || 0),
+      0
+    );
+
+    const inv = inventoryAgg[0] || {
+      totalProducts: 0,
+      totalStockUnits: 0,
+      totalPurchaseValue: 0,
+      totalSaleValue: 0,
+    };
+    const totalPurchaseValue = Number((inv.totalPurchaseValue || 0).toFixed(2));
+    const totalSaleValue = Number((inv.totalSaleValue || 0).toFixed(2));
+
+    return res.json({
+      transactions: withRunning,
+      summary: {
+        totalIn: Number(totalIn.toFixed(2)),
+        totalOut: Number(totalOut.toFixed(2)),
+        netFlow: Number((totalIn - totalOut).toFixed(2)),
+        totalAccountBalance: Number(totalAccountBalance.toFixed(2)),
+        transactionCount: withRunning.length,
+      },
+      inventoryValuation: {
+        totalProducts: inv.totalProducts || 0,
+        totalStockUnits: inv.totalStockUnits || 0,
+        totalPurchaseValue,
+        totalSaleValue,
+        expectedProfitValue: Number((totalSaleValue - totalPurchaseValue).toFixed(2)),
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const createLedgerEntry = async (req, res, next) => {
+  try {
+    const { accountId, type, amount, note = '', date } = req.body;
+
+    if (!accountId || !mongoose.Types.ObjectId.isValid(accountId)) {
+      return res.status(400).json({ message: 'Please select a valid account.' });
+    }
+    if (!['IN', 'OUT'].includes(type)) {
+      return res.status(400).json({ message: 'Entry type must be IN (+) or OUT (-).' });
+    }
+
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ message: 'Amount must be greater than 0.' });
+    }
+
+    const trimmedNote = String(note || '').trim();
+    if (!trimmedNote) {
+      return res.status(400).json({ message: 'Description / note is required for ledger entries.' });
+    }
+
+    const { account, transaction } = await recordAccountTransaction({
+      accountId,
+      type,
+      category: 'manual_adjustment',
+      amount: numericAmount,
+      note: trimmedNote,
+      createdBy: req.user._id,
+      date: date ? new Date(date) : new Date(),
+    });
+
+    return res.status(201).json({
+      message: `Ledger ${type === 'IN' ? 'credit (+)' : 'debit (-)'} recorded successfully.`,
+      account,
+      transaction,
     });
   } catch (error) {
     return next(error);

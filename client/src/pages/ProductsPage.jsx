@@ -332,6 +332,21 @@ export function ProductsPage() {
       ? alerts.expiringSoon
       : products;
 
+  const inventoryTotals = products.reduce(
+    (acc, p) => {
+      const qty = Math.max(0, Number(p.stockQty || 0));
+      acc.units += qty;
+      acc.purchaseValue += qty * Number(p.purchaseRate || 0);
+      acc.saleValue += qty * Number(p.sellingPrice || 0);
+      return acc;
+    },
+    { units: 0, purchaseValue: 0, saleValue: 0 }
+  );
+  const expectedInventoryProfit = Math.max(
+    0,
+    inventoryTotals.saleValue - inventoryTotals.purchaseValue
+  );
+
   return (
     <>
       <div className="max-w-6xl mx-auto space-y-5 no-print">
@@ -357,6 +372,45 @@ export function ProductsPage() {
           </button>
         )}
       </div>
+
+      {/* Inventory Purchase & Sale Valuation Strip (Admin Only) */}
+      {isAdmin && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-4">
+            <p className="text-xs font-semibold uppercase text-amber-800">
+              Total Stock Purchase Value
+            </p>
+            <p className="text-2xl font-bold text-amber-900 mt-1">
+              {formatPKR(inventoryTotals.purchaseValue, settings.currencySymbol)}
+            </p>
+            <p className="text-xs text-amber-700 mt-0.5">
+              {products.length} products · {inventoryTotals.units} total units in stock
+            </p>
+          </div>
+          <div className="bg-pink-50/70 rounded-xl border border-pink-200 p-4">
+            <p className="text-xs font-semibold uppercase text-pink-800">
+              Total Stock Sale Value
+            </p>
+            <p className="text-2xl font-bold text-pink-800 mt-1">
+              {formatPKR(inventoryTotals.saleValue, settings.currencySymbol)}
+            </p>
+            <p className="text-xs text-pink-700 mt-0.5">
+              Retail value of all current inventory
+            </p>
+          </div>
+          <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-4">
+            <p className="text-xs font-semibold uppercase text-emerald-800">
+              Expected Stock Profit
+            </p>
+            <p className="text-2xl font-bold text-emerald-800 mt-1">
+              {formatPKR(expectedInventoryProfit, settings.currencySymbol)}
+            </p>
+            <p className="text-xs text-emerald-700 mt-0.5">
+              Sale Value − Purchase Value
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Alert Summary Strip */}
       <div className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3`}>

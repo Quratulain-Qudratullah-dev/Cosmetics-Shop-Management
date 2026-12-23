@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import {
   createAccount,
+  createLedgerEntry,
   deleteAccount,
   getAccountTransactions,
+  getOverallLedger,
   listAccounts,
   recordManualAdjustment,
   updateAccount,
@@ -16,7 +18,9 @@ router.use(requireAuth);
 // Shared read (employee receives only active account names/types without balances)
 router.get('/', listAccounts);
 
-// Strictly Admin-only account management, manual deposits/withdrawals & transaction history
+// Strictly Admin-only overall ledger, manual ledger entries, account management & history
+router.get('/ledger', requireRole('admin'), getOverallLedger);
+router.post('/ledger/entry', requireRole('admin'), createLedgerEntry);
 router.post('/', requireRole('admin'), createAccount);
 router.put('/:id', requireRole('admin'), updateAccount);
 router.patch('/:id', requireRole('admin'), updateAccount);

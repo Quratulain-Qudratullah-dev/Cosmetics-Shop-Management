@@ -30,7 +30,7 @@ const ADMIN_NAV = [
   { to: '/products', label: 'Inventory & Alerts', icon: Package },
   { to: '/returns', label: 'Returns & Exchanges', icon: RotateCcw },
   { to: '/suppliers', label: 'Suppliers (Khata)', icon: BookOpen },
-  { to: '/accounts', label: 'Accounts & Shifts', icon: Wallet },
+  { to: '/accounts', label: 'Ledger & Accounts', icon: Wallet },
   { to: '/expenses', label: 'Expenses', icon: Receipt },
   { to: '/reports', label: 'Reports & P&L', icon: BarChart3 },
   { to: '/users', label: 'Employees', icon: Users },
